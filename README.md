@@ -39,6 +39,8 @@ For the Safari-engine checks, install WebKit with `npx playwright install webkit
 
 The workflow detects the Pages base path, so project URLs such as `https://USERNAME.github.io/REPOSITORY/` work without hard-coding the repository name. Future pushes to the default branch publish updates automatically. Publishing has not happened just because the workflow exists locally.
 
+Build and publication run in separate jobs. Publication passes the exact uploaded artifact ID to GitHub's Pages API to avoid the artifact-name lookup race in `actions/deploy-pages` ([upstream issue #451](https://github.com/actions/deploy-pages/issues/451)). It logs Pages status while waiting and cancels a stalled deployment after 15 minutes. Run `node --test scripts/deploy-pages.test.cjs` to check this handling.
+
 GitHub Pages availability depends on your account plan and repository visibility. The published app is generally public. Personal readings entered into the app stay in the browser; sample content bundled in the source is published with the website.
 
 References: [Vite Pages deployment](https://vite.dev/guide/static-deploy#github-pages), [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
