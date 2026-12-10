@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+*.png
+!src/assets/*.png
+!public/icons/*.png
+.idea/
+test-results/

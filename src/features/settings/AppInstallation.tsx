@@ -1,0 +1,30 @@
+import { useEffect, useReducer } from "react";
+import { applyUpdate, getPwaState, installApp, subscribePwa } from "../../pwa";
+
+export function AppInstallation() {
+  const [, refresh] = useReducer((value: number) => value + 1, 0);
+  useEffect(() => subscribePwa(refresh), []);
+  const state = getPwaState();
+  return (
+    <section className="app-installation" aria-labelledby="installation-title">
+      <h2 id="installation-title">Use Yomi Reader anywhere</h2>
+      <p role="status">
+        {state.status === "ready" ? "Ready for offline reading on this device." :
+          state.status === "preparing" ? "Preparing offline reading. Keep the app open until it is ready." :
+            "Offline setup is unavailable here. Open the published app using HTTPS, or try again with an internet connection."}
+      </p>
+      {state.installed ? <p>Yomi Reader is running as an installed app.</p> : state.canInstall ? (
+        <button className="primary-action" onClick={() => void installApp()}>Install Yomi Reader</button>
+      ) : (
+        <p>On iPhone or iPad, open in Safari and choose Share → Add to Home Screen. On Android, use Chrome’s Install app or Add to Home screen menu. On PC, use the install option in Chrome or Edge.</p>
+      )}
+      {state.updateAvailable && (
+        <div>
+          <p>An update is ready. Finish any edits before reloading.</p>
+          <button className="primary-action" onClick={applyUpdate}>Reload to update</button>
+        </div>
+      )}
+      <p className="small-print">Your library and progress are saved on this device. They do not automatically sync across devices. Clearing this site’s storage removes its saved readings.</p>
+    </section>
+  );
+}

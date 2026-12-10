@@ -1,0 +1,31 @@
+{
+  "name": "yomi-reader",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "npm run build:web && node scripts/create-standalone.mjs",
+    "build:web": "tsc && vite build && node scripts/create-pwa.mjs",
+    "test:pwa": "node --test scripts/pwa.test.mjs",
+    "test:browser": "node --test scripts/pwa.browser.test.mjs",
+    "preview": "vite preview --host 127.0.0.1 --port 4173"
+  },
+  "dependencies": {
+    "dexie": "^4.0.11",
+    "framer-motion": "^12.23.12",
+    "lucide-react": "^0.468.0",
+    "perfect-freehand": "^1.2.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^5.4.11",
+    "wanakana": "^5.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.3"
+  }
+}

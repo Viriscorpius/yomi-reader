@@ -1,0 +1,239 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { BookOpen, Highlighter, Library, ListPlus, NotebookPen, PenLine, Settings, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { db, deleteReadingDocument, initializeDatabase, uid } from "../db/database";
+import { sampleDocument } from "../db/sampleData";
+import { AddReading } from "../features/library/AddReading";
+import { LibraryView } from "../features/library/LibraryView";
+import { ReaderView } from "../features/reader/ReaderView";
+import { VocabularyView } from "../features/vocabulary/VocabularyView";
+import { FlashcardsView } from "../features/flashcards/FlashcardsView";
+import { AnnotationsView } from "../features/annotations/AnnotationsView";
+import { SettingsView } from "../features/settings/SettingsView";
+import { useAsyncValue } from "../hooks/useLiveQuery";
+import { ReaderSettings } from "../types/domain";
+import { defaultSettings } from "../db/sampleData";
+
+export type Screen = "library" | "add" | "edit" | "reader" | "vocabulary" | "flashcards" | "annotations" | "settings";
+
+export interface ContextJump {
+  documentId: string;
+  paragraphId?: string;
+  characterStart?: number;
+  characterEnd?: number;
+}
+
+export function App() {
+  const [ready, setReady] = useState(false);
+  const [screen, setScreen] = useState<Screen>("library");
+  const [activeDocumentId, setActiveDocumentId] = useState(sampleDocument.id);
+  const [editingDocumentId, setEditingDocumentId] = useState<string | undefined>();
+  const [contextJump, setContextJump] = useState<ContextJump | undefined>();
+  const [parsingDraft, setParsingDraft] = useState("");
+  const [definitionDraft, setDefinitionDraft] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [startupError, setStartupError] = useState<string | null>(null);
+  const storedSettings = useAsyncValue<ReaderSettings | undefined>(() => db.settings.get("reader"), undefined, [refreshKey, ready]);
+  const settings = storedSettings ?? defaultSettings;
+
+  useEffect(() => {
+    let settled = false;
+    const startupTimer = window.setTimeout(() => {
+      if (!settled) setReady(true);
+    }, 1400);
+
+    initializeDatabase()
+      .then(() => {
+        settled = true;
+        window.clearTimeout(startupTimer);
+        setReady(true);
+        invalidate();
+      })
+      .catch((error: unknown) => {
+        settled = true;
+        window.clearTimeout(startupTimer);
+        setStartupError(error instanceof Error ? error.message : String(error));
+      });
+
+    return () => {
+      settled = true;
+      window.clearTimeout(startupTimer);
+    };
+  }, []);
+
+  const navigation = useMemo(
+    () => [
+      { id: "library" as const, label: "Library", icon: Library },
+      { id: "reader" as const, label: "Reader", icon: BookOpen },
+      { id: "vocabulary" as const, label: "Vocabulary", icon: Sparkles },
+      { id: "flashcards" as const, label: "Flashcards", icon: ListPlus },
+      { id: "annotations" as const, label: "Annotations", icon: Highlighter },
+      { id: "settings" as const, label: "Settings", icon: Settings },
+    ],
+    [],
+  );
+
+  const openReader = (documentId: string, jump?: ContextJump) => {
+    setActiveDocumentId(documentId);
+    setContextJump(jump);
+    setScreen("reader");
+  };
+
+  const deleteDocument = async (documentId: string) => {
+    await deleteReadingDocument(documentId);
+    const remaining = await db.documents.orderBy("updatedAt").reverse().toArray();
+    if (activeDocumentId === documentId) {
+      setActiveDocumentId(remaining[0]?.id ?? "");
+      setContextJump(undefined);
+    }
+    if (editingDocumentId === documentId) {
+      setEditingDocumentId(undefined);
+    }
+    setScreen("library");
+    invalidate();
+  };
+
+  const invalidate = () => setRefreshKey((key) => key + 1);
+  const visualTheme = settings.theme === "paper" || settings.theme === "sepia" ? "old" : settings.theme;
+
+  if (startupError) {
+    return (
+      <main className="boot-screen">
+        <PenLine size={32} />
+        <p>Yomi Reader could not initialize local storage.</p>
+        <small>{startupError}</small>
+      </main>
+    );
+  }
+
+  if (!ready) {
+    return (
+      <main className="boot-screen">
+        <PenLine size={32} />
+        <p>Preparing your reading room...</p>
+      </main>
+    );
+  }
+
+  return (
+    <div className={`app theme-${visualTheme}`}>
+      <nav className="shell-nav" aria-label="Primary">
+        <button className="brand" onClick={() => setScreen("library")}>
+          <NotebookPen size={22} />
+          <span>Yomi Reader</span>
+        </button>
+        <div className="nav-links">
+          {navigation.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                className={screen === item.id ? "nav-link active" : "nav-link"}
+                onClick={() => {
+                  if (item.id === "settings") {
+                    setParsingDraft("");
+                    setDefinitionDraft("");
+                  }
+                  setScreen(item.id);
+                }}
+                title={item.label}
+                aria-label={item.label}
+              >
+                <Icon size={18} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <AnimatePresence mode="wait">
+        <motion.main
+          key={screen}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.18 }}
+          className="screen"
+        >
+          {screen === "library" && (
+            <LibraryView
+              activeDocumentId={activeDocumentId}
+              onSelect={(id) => {
+                setActiveDocumentId(id);
+                setContextJump(undefined);
+              }}
+              onOpen={(id) => openReader(id)}
+              onAdd={() => setScreen("add")}
+              onEdit={(id) => {
+                setEditingDocumentId(id);
+                setScreen("edit");
+              }}
+              onDelete={(document) => {
+                const confirmed = window.confirm(`Delete "${document.title}"?\n\nThis will also delete its definitions, parsing edits, flashcards, annotations, and reading progress.`);
+                if (confirmed) void deleteDocument(document.id);
+              }}
+              refreshKey={refreshKey}
+            />
+          )}
+          {screen === "add" && (
+            <AddReading
+              onAdded={(id) => {
+                invalidate();
+                openReader(id);
+              }}
+              onCancel={() => setScreen("library")}
+            />
+          )}
+          {screen === "edit" && editingDocumentId && (
+            <AddReading
+              documentId={editingDocumentId}
+              onAdded={(id) => {
+                invalidate();
+                openReader(id);
+              }}
+              onCancel={() => setScreen("library")}
+            />
+          )}
+          {screen === "reader" && (
+            <ReaderView
+              documentId={activeDocumentId}
+              refreshKey={refreshKey}
+              settings={settings}
+              jump={contextJump}
+              onBack={() => setScreen("library")}
+              onChange={invalidate}
+              onEditParsing={(expression) => {
+                setParsingDraft(expression);
+                setDefinitionDraft("");
+                setScreen("settings");
+              }}
+              onEditDefinition={(expression) => {
+                setParsingDraft("");
+                setDefinitionDraft(expression);
+                setScreen("settings");
+              }}
+            />
+          )}
+          {screen === "vocabulary" && <VocabularyView documentId={activeDocumentId} refreshKey={refreshKey} onViewContext={openReader} />}
+          {screen === "flashcards" && <FlashcardsView documentId={activeDocumentId} refreshKey={refreshKey} onViewContext={openReader} onChange={invalidate} />}
+          {screen === "annotations" && <AnnotationsView documentId={activeDocumentId} refreshKey={refreshKey} onViewContext={openReader} onChange={invalidate} />}
+          {screen === "settings" && (
+            <SettingsView
+              settings={settings}
+              documentId={activeDocumentId}
+              onChange={invalidate}
+              parsingDraft={parsingDraft}
+              definitionDraft={definitionDraft}
+            />
+          )}
+        </motion.main>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export const makeNote = (text: string) => ({
+  id: uid("note"),
+  text,
+});
