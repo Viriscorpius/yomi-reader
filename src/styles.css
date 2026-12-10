@@ -1641,6 +1641,43 @@ input[type="range"] { margin: 0; }
   }
 }
 
+.touch-reading-hint { display: none; }
+
+@media (hover: none) and (pointer: coarse) {
+  /* Keep the existing actions available to screen readers and keyboards,
+     while removing their visual footprint and touch interception. */
+  .assist-peek {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .assist-peek:focus-within {
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 2px;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    pointer-events: auto;
+  }
+
+  .japanese-paragraph { touch-action: pan-y pinch-zoom; }
+
+  .touch-reading-hint {
+    display: block;
+    margin: 0 clamp(22px, 5vw, 70px);
+  }
+}
+
 @media (pointer: coarse) {
   .nav-link,
   .primary-action,

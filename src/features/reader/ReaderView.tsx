@@ -18,7 +18,7 @@ import {
   Underline,
   X,
 } from "lucide-react";
-import { MouseEvent, PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { MouseEvent, PointerEvent, TouchEvent, useEffect, useMemo, useRef, useState } from "react";
 import { db, uid } from "../../db/database";
 import { sampleDocument, sampleParagraphs } from "../../db/sampleData";
 import { dictionaryProvider } from "../../services/dictionary/localDictionary";
@@ -71,6 +71,8 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
   const [showNoteComposer, setShowNoteComposer] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
   const paragraphRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const assistanceTouch = useRef<{ id: number; x: number; y: number; started: number } | null>(null);
+  const ignoreLookupUntil = useRef(0);
 
   useEffect(() => {
     let alive = true;
@@ -205,6 +207,7 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
 
   const openWordLookup = async (event: MouseEvent<HTMLSpanElement>, paragraph: Paragraph, token: Token) => {
     event.stopPropagation();
+    if (Date.now() < ignoreLookupUntil.current) return;
     if (penMode || token.surface.length === 1 && !/[一-龯ぁ-んァ-ン]/.test(token.surface)) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const entries = await dictionaryProvider.lookup(token.surface, documentId);
@@ -352,6 +355,41 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
     await savePosition(paragraph.id);
   };
 
+  const startAssistanceSwipe = (event: TouchEvent<HTMLDivElement>) => {
+    assistanceTouch.current = null;
+    if (penMode || event.touches.length !== 1 || !window.matchMedia("(hover: none) and (pointer: coarse)").matches) return;
+    if (!(event.target as Element).closest(".japanese-paragraph")) return;
+    const touch = event.touches[0];
+    assistanceTouch.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY, started: Date.now() };
+  };
+
+  const moveAssistanceSwipe = (event: TouchEvent<HTMLDivElement>) => {
+    const start = assistanceTouch.current;
+    if (!start) return;
+    const touch = Array.from(event.touches).find((touch) => touch.identifier === start.id);
+    // Once the user starts scrolling vertically, do not interpret the ending
+    // motion as a reading gesture. Multi-touch remains available for zooming.
+    if (event.touches.length !== 1 || !touch || (Math.abs(touch.clientY - start.y) > 20 && Math.abs(touch.clientY - start.y) > Math.abs(touch.clientX - start.x))) {
+      assistanceTouch.current = null;
+    }
+  };
+
+  const endAssistanceSwipe = (event: TouchEvent<HTMLDivElement>, paragraph: Paragraph) => {
+    const start = assistanceTouch.current;
+    assistanceTouch.current = null;
+    if (!start || penMode || event.touches.length || Date.now() - start.started > 700 || window.getSelection()?.toString()) return;
+    const touch = Array.from(event.changedTouches).find((touch) => touch.identifier === start.id);
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    event.stopPropagation();
+    ignoreLookupUntil.current = Date.now() + 500;
+    setLookup(null);
+    if (dx > 0) void revealParagraphTranslation(paragraph);
+    else setRomajiParagraph((active) => active === paragraph.id ? null : paragraph.id);
+  };
+
   const turnPage = (direction: number) => {
     setLookup(null);
     setTranslationParagraph(null);
@@ -417,7 +455,7 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
   } as React.CSSProperties;
 
   return (
-    <section className={penMode ? "reader-shell pen-active" : "reader-shell"} onMouseUp={handleSelection} onTouchEnd={() => { window.setTimeout(handleSelection, 300); }}>
+    <section className={penMode ? "reader-shell pen-active" : "reader-shell"} onMouseUp={handleSelection} onTouchEnd={() => { window.setTimeout(() => { if (Date.now() >= ignoreLookupUntil.current) void handleSelection(); }, 300); }}>
       <header className="reader-topbar">
         <button className="reader-link" onClick={onBack}>
           <ArrowLeft size={18} />
@@ -475,6 +513,10 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
             data-paragraph-id={paragraph.id}
             ref={(element) => (paragraphRefs.current[paragraph.id] = element)}
             className="paragraph-wrap"
+            onTouchStart={startAssistanceSwipe}
+            onTouchMove={moveAssistanceSwipe}
+            onTouchEnd={(event) => endAssistanceSwipe(event, paragraph)}
+            onTouchCancel={() => { assistanceTouch.current = null; }}
             onPointerDown={(event) => pointerDown(event, paragraph)}
             onPointerMove={pointerMove}
             onPointerUp={pointerUp}
@@ -491,12 +533,14 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
               })}
             </p>
             <div className="assist-peek">
-              <button className="assist-peek-button" title="Show translation" onClick={() => revealParagraphTranslation(paragraph)}>
+              <button className="assist-peek-button" title="Show translation" aria-label="Show translation" aria-expanded={translationParagraph === paragraph.id} onClick={() => revealParagraphTranslation(paragraph)}>
                 <Languages size={15} />
               </button>
               <button
                 className="assist-peek-button romaji-peek-button"
                 title="Show romaji"
+                aria-label="Show romaji"
+                aria-expanded={romajiParagraph === paragraph.id}
                 onClick={() => setRomajiParagraph((active) => (active === paragraph.id ? null : paragraph.id))}
               >
                 Rō

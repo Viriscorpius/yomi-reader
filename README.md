@@ -53,6 +53,8 @@ References: [Vite Pages deployment](https://vite.dev/guide/static-deploy#github-
 
 On each device, launch the app while online and wait for the offline-ready message in Settings before disconnecting. Then test reopening it offline, opening a story, looking up a word, and saving vocabulary. Installation menu wording varies by browser/version. Verify touch selection and pen input on your actual devices; desktop emulation cannot certify every device/browser combination.
 
+On touch screens, the paragraph assistance buttons are visually hidden. Swipe a Japanese paragraph right to toggle its translation, or left to toggle romaji; repeat the same swipe to hide it. Vertical movement scrolls normally, word taps open dictionary lookup, and assistance swipes are disabled in pen mode. Desktop users retain the paragraph buttons. The hidden actions remain available to screen readers and appear when focused using a keyboard.
+
 ## Updates and local data
 
 Updates download in the background when online. If another app window is open, Settings shows **Reload to update** once the new version is fully cached. Finish edits before choosing it. Closing all app windows also lets a waiting update activate. Updating the app does not clear your library.

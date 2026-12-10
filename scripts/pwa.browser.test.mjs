@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, extname } from "node:path";
-import { chromium, webkit } from "@playwright/test";
+import { chromium, webkit, expect } from "@playwright/test";
 
 let browser, server, base, workerOverride;
 const prefix = "/yomi-reader/";
@@ -81,6 +81,78 @@ for (const [name, width, height, touch] of [
     } finally { await context.close(); }
   });
 }
+
+test("touch paragraph swipes toggle assistance without floating controls or accidental lookup", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.goto(base);
+    await page.locator('.book-main').first().waitFor();
+    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    const paragraph = page.locator('.paragraph-wrap').first();
+    await paragraph.locator('.reader-token').first().waitFor();
+    const control = await paragraph.locator('.assist-peek').boundingBox();
+    assert.ok(control.width <= 1 && control.height <= 1, 'touch controls have no visual footprint');
+    const cdp = engineName === 'chromium' ? await context.newCDPSession(page) : null;
+    const swipe = async (dx, dy = 0) => {
+      const rect = await paragraph.locator('.japanese-paragraph').boundingBox();
+      const start = { x: rect.x + rect.width / 2, y: rect.y + 18 };
+      if (cdp) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+        for (let step = 1; step <= 4; step++) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + dx * step / 4, y: start.y + dy * step / 4 }] });
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        // WebKit's Playwright API has no swipe dispatcher or constructible
+        // Touch objects. Exercise the same handlers with equivalent event data.
+        await paragraph.locator('.japanese-paragraph').evaluate((target, { start, dx, dy }) => {
+          const point = (x, y) => ({ identifier: 1, target, clientX: x, clientY: y });
+          const first = point(start.x, start.y), last = point(start.x + dx, start.y + dy);
+          const dispatch = (type, touches, changedTouches) => {
+            const event = new Event(type, { bubbles: true });
+            Object.defineProperties(event, { touches: { value: touches }, changedTouches: { value: changedTouches } });
+            target.dispatchEvent(event);
+          };
+          dispatch('touchstart', [first], [first]);
+          dispatch('touchmove', [last], [last]);
+          dispatch('touchend', [], [last]);
+        }, { start, dx, dy });
+      }
+    };
+    await swipe(90);
+    await expect(paragraph.locator('.paragraph-translation')).toBeVisible();
+    await expect(page.locator('.lookup-popover')).toHaveCount(0);
+    await swipe(90);
+    await expect(paragraph.locator('.paragraph-translation')).toHaveCount(0);
+    await swipe(-90);
+    await expect(paragraph.locator('.paragraph-romaji')).toBeVisible();
+    await swipe(-90);
+    await expect(paragraph.locator('.paragraph-romaji')).toHaveCount(0);
+    await swipe(15, -80);
+    await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Pen mode', exact: true }).click();
+    await swipe(90);
+    await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test("desktop assistance buttons still toggle translation and romaji", async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    await page.goto(base);
+    await page.locator('.book-main').first().waitFor();
+    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    const paragraph = page.locator('.paragraph-wrap').first();
+    await paragraph.getByRole('button', { name: 'Show translation', exact: true }).click();
+    await expect(paragraph.locator('.paragraph-translation')).toBeVisible();
+    await paragraph.getByRole('button', { name: 'Show romaji', exact: true }).click();
+    await expect(paragraph.locator('.paragraph-romaji')).toBeVisible();
+  } finally { await context.close(); }
+});
 
 test("offline reload preserves a new reading and supports dictionary and vocabulary", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
